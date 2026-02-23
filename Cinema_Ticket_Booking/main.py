@@ -3,19 +3,29 @@ import random
 import string
 import sqlite3
 
-
 class User:
     """Represents a user that can buy a cinema Seat"""
 
     def __init__(self, name):
         self.name = name
 
-    def buy(self, seat, card):
-        """Buys the ticket if the card is valid"""
+    def buy(self, seat, card, promo_code=""):
+        """Buys the ticket if the card is valid and applies discount if code matches"""
         if seat.is_free():
-            if card.validate(price=seat.get_price()):
+            price = seat.get_price()
+            discount_applied = False
+            
+            # --- MODIFICATION: Promo Code Logic ---
+            if promo_code == "SAVE10":
+                price = price * 0.90  # Apply 10% discount
+                discount_applied = True
+                print(f"Promo applied! New discounted price: {price}")
+            # --------------------------------------
+
+            if card.validate(price=price):
                 seat.occupy()
-                ticket = Ticket(user=self, price=seat.get_price(), seat_number=seat.seat_id)
+                # Pass the discount status to the Ticket to show on the PDF
+                ticket = Ticket(user=self, price=price, seat_number=seat.seat_id, discount_applied=discount_applied)
                 ticket.to_pdf()
                 return "Purchase Successful!"
             else:
@@ -26,7 +36,6 @@ class User:
 
 class Seat:
     """Represents a cinema seat that can be taken from a User"""
-
     database = 'cinema.db'
 
     def __init__(self, seat_id):
@@ -40,7 +49,6 @@ class Seat:
         SELECT "price" FROM "Seat" WHERE "seat_id" = ?
         """, [self.seat_id])
         price = cursor.fetchall()[0][0]
-
         return price
 
     def is_free(self):
@@ -70,7 +78,6 @@ class Seat:
 
 class Card:
     """Represents a bank card needed to finalize a seat purchase"""
-
     database = 'banking.db'
 
     def __init__(self, type, number, cvc, holder):
@@ -80,9 +87,7 @@ class Card:
         self.type = type
 
     def validate(self, price):
-        """Checks if card is valid and has balance.
-        Subtracts price from balance.
-        """
+        """Checks if card is valid and has balance. Subtracts price from balance."""
         connection = sqlite3.connect(self.database)
         cursor = connection.cursor()
         cursor.execute("""
@@ -104,11 +109,12 @@ class Card:
 class Ticket:
     """Represents a cinema Ticket purchased by a user"""
 
-    def __init__(self, user, price, seat_number):
+    def __init__(self, user, price, seat_number, discount_applied=False):
         self.seat_number = seat_number
         self.price = price
         self.id = "".join([random.choice(string.ascii_letters) for i in range(8)])
         self.user = user
+        self.discount_applied = discount_applied  # Track if a discount was used
 
     def to_pdf(self):
         """Creates a pdf ticket"""
@@ -130,11 +136,14 @@ class Ticket:
         pdf.cell(w=0, h=25, txt=self.id, border=1, ln=1)
         pdf.cell(w=0, h=5, txt="", border=0, ln=1)
 
+        # --- MODIFICATION: Show discount on PDF ---
         pdf.set_font(family="Times", style="B", size=14)
         pdf.cell(w=100, h=25, txt="Price: ", border=1)
         pdf.set_font(family="Times", style="B", size=12)
-        pdf.cell(w=0, h=25, txt=str(self.price), border=1, ln=1)
+        price_text = f"{self.price} (SAVE10 Discount Applied!)" if self.discount_applied else str(self.price)
+        pdf.cell(w=0, h=25, txt=price_text, border=1, ln=1)
         pdf.cell(w=0, h=5, txt="", border=0, ln=1)
+        # ------------------------------------------
 
         pdf.set_font(family="Times", style="B", size=14)
         pdf.cell(w=100, h=25, txt="Seat No: ", border=1)
@@ -152,9 +161,12 @@ if __name__ == "__main__":
     card_number = input("Your card number: ")
     card_cvc = input("Your card cvc: ")
     card_holder = input("Card holder name: ")
+    
+    # --- MODIFICATION: Ask user for promo code in the terminal ---
+    promo_code = input("Enter promo code (type SAVE10 or press Enter to skip): ")
 
     user = User(name=name)
     seat = Seat(seat_id=seat_id)
     card = Card(type=card_type, number=card_number, cvc=card_cvc, holder=card_holder)
 
-    print(user.buy(seat=seat, card=card))
+    print(user.buy(seat=seat, card=card, promo_code=promo_code))
